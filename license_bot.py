@@ -27,6 +27,7 @@ import pywikibot
 import bot_clock
 import bot_config
 import cycle
+import discord_logger
 
 # ==========================================================================
 # CONFIGURATION
@@ -101,19 +102,21 @@ def add_li_banner(page, dry_run):
 
     if dry_run:
         log.info("  -> [DRY-RUN] aurait ajouté {{LI}} en haut de %s", page.title())
-        return
+        return True
 
     page.text = new_text
     page.save(summary=EDIT_SUMMARY_FILE, minor=False, bot=False)
     log.info("  -> {{LI}} ajouté avec succès sur %s", page.title())
+    return True
 
 
 def notify_uploader(site, page, dry_run):
+    """Renvoie le nom du téléverseur prévenu, ou None (impossible, ou déjà prévenu)."""
     try:
         uploader_name = page.oldest_file_info.user
     except Exception as e:
         log.warning("  Impossible de déterminer le téléverseur de %s : %s", page.title(), e)
-        return
+        return None
 
     user = pywikibot.User(site, uploader_name)
     talk_page = user.getUserTalkPage()
@@ -122,7 +125,7 @@ def notify_uploader(site, page, dry_run):
         talk_text = talk_page.text if talk_page.exists() else ""
     except Exception as e:
         log.warning("  Erreur de lecture de la page de discussion de %s : %s", uploader_name, e)
-        return
+        return None
 
     # Récupération du titre du fichier
     file_title_without_ns = page.title(with_ns=False)
@@ -130,7 +133,7 @@ def notify_uploader(site, page, dry_run):
     # Vérification : si le fichier est déjà cité dans la PDD, on n'ajoute rien
     if file_title_without_ns in talk_text:
         log.info("  -> notification pour %s déjà présente chez %s, on ignore.", file_title_without_ns, uploader_name)
-        return
+        return None
 
     section_header = "== %s ==" % TALK_SECTION_TITLE
     formatted_talk_message = TALK_MESSAGE % file_title_without_ns
@@ -143,11 +146,12 @@ def notify_uploader(site, page, dry_run):
 
     if dry_run:
         log.info("  -> [DRY-RUN] aurait ajouté l'avertissement pour %s chez %s", file_title_without_ns, uploader_name)
-        return
+        return uploader_name
 
     talk_page.text = new_talk_text
     talk_page.save(summary=EDIT_SUMMARY_TALK, minor=False, bot=False)
     log.info("  -> avertissement pour %s ajouté chez %s", file_title_without_ns, uploader_name)
+    return uploader_name
 
 
 def process_file(site, page, known_license_templates, dry_run):
@@ -163,12 +167,24 @@ def process_file(site, page, known_license_templates, dry_run):
         log.info("  -> licence détectée (%s), rien à faire.", template_titles & known_license_templates)
         return
 
+    tagged = False
     if page_already_tagged_li(template_titles):
         log.info("  -> déjà taggé {{LI}}, on ne repose pas le bandeau.")
     else:
-        add_li_banner(page, dry_run)
+        tagged = bool(add_li_banner(page, dry_run))
 
-    notify_uploader(site, page, dry_run)
+    notified = notify_uploader(site, page, dry_run)
+
+    if tagged or notified:
+        cycle.count("license_bot", "{{LI}} posé" if tagged else "téléverseur prévenu")
+        actions = []
+        if tagged:
+            actions.append("{{LI}} posé sur la page")
+        if notified:
+            actions.append("%s prévenu sur sa page de discussion" % notified)
+        discord_logger.notify("%s🏷️ Licence manquante" % ("🧪 [DRY-RUN] " if dry_run else ""),
+                              "[**%s**](%s)" % (page.title(), page.full_url()), 0xE67E22,
+                              fields=[("Actions", "\n".join(actions), False)], footer="license_bot")
 
 
 # ==========================================================================

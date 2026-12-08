@@ -40,6 +40,7 @@ import pywikibot
 import bot_clock
 import bot_config
 import cycle
+import discord_logger
 from common_repo import CommonError, CommonRepo
 
 # ---------------------------------------------------------------------------
@@ -175,6 +176,7 @@ def process_deleted_file(site: pywikibot.site.APISite, file_title: str):
     if match:
         log.info("Image similaire sur Common pour %s : %s → aucune suppression dans les articles.",
                  file_title, match)
+        cycle.count("image_cleanup_bot", "image conservée (similaire sur Common)")
         return SKIPPED
 
     # usingPages() interroge la table imagelinks (usage réel de l'image via
@@ -219,6 +221,10 @@ def process_deleted_file(site: pywikibot.site.APISite, file_title: str):
                 page.text = new_text
                 page.save(summary=EDIT_SUMMARY, minor=False, bot=True)
                 log.info("✓ Page sauvegardée : %s", page.title())
+                cycle.count("image_cleanup_bot", "image retirée d'une page")
+                discord_logger.notify("🧹 Image supprimée retirée d'un article",
+                                      "[**%s**](%s)" % (page.title(), page.full_url()), 0x3498DB,
+                                      fields=[("Image", file_title, False)], footer="image_cleanup_bot")
             except Exception as e:
                 log.error("✗ Échec de la sauvegarde de %s : %s", page.title(), e)
 
@@ -258,6 +264,9 @@ def run_cycle(site, since):
                 to_retry = True     # pas marqué comme traité ; on renvoie False plus bas pour que
                 continue            # la fenêtre n'avance pas et que l'image soit reprise au prochain cycle
             log.error("Abandon de %s après %d essais.", file_title, MAX_ATTEMPTS)
+            discord_logger.notify("⚠️ Nettoyage abandonné", "**%s** : vérification impossible après %d essais "
+                                  "(Common injoignable ?). L'image n'a pas été retirée des articles."
+                                  % (file_title, MAX_ATTEMPTS), 0xF1C40F, footer="image_cleanup_bot")
         _attempts.pop(logid, None)
         _already_processed.add(logid)
 

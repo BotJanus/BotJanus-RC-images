@@ -25,6 +25,7 @@ Lancés ensemble par `main.py`, dans **un seul cycle commun toutes les 10 minute
 | `bot_config.py` | Nom/description, chargeur `.env` unique, logging. |
 | `cycle.py` | Boucle commune (main.py **et** modes autonomes) + un seul appel API pour le journal des téléversements. |
 | `file_cache.py` | Mémoire des images déjà analysées, Vikidia et Common : fichier texte `/data/rc-images/analysed_files.txt` (une ligne par fichier, jamais dans `/app`). Un fichier inchangé (même nom, SHA-1 et date de version) n'est pas ré-analysé : son verdict est ré-appliqué. Supprimé puis re-téléversé = nouvelle analyse. 30 jours, 5000 lignes max. |
+| `autopatrol.py` | Auteur autopatrol (droit `autopatrol` lu via l'API, mémorisé 2 jours dans `/data/rc-images/autopatrol_users.txt`) → analyse **allégée** : ni OpenAI, ni SightEngine, ni modération ; on garde la licence `{{LI}}` et la lecture gratuite des métadonnées (EXIF/PNG/C2PA). Auteur = téléverseur (téléversement) ou auteur de la modification (image ajoutée à une page, Vikidia ou Common). Un embed « Analyse allégée (autopatrol) » est posté à chaque fois. |
 | `common_repo.py` | Recherche d'images similaires sur Common. |
 | `config_check.py` | Contrôle de configuration : logs + embed Discord. |
 | `discord_logger.py` | Logs et embeds Discord (`build_embed` commun). |
@@ -48,6 +49,7 @@ Les mêmes lignes vont dans les logs (en `WARNING`, jamais `ERROR`, pour ne pas 
 | `COMMONS_SIMILARITY` | Seuil de similarité des noms (défaut `0.92`) |
 | `OPENAI_API_KEY` | Étape 2 de l'analyse IA (ignorée si absente) |
 | `SIGHTENGINE_API_USER` / `SIGHTENGINE_API_SECRET` | Étape 3 de l'analyse IA |
+| `AUTOPATROL_LIGHT` / `AUTOPATROL_CACHE_DAYS` | `0` désactive l'analyse allégée des autopatrol (défaut : active) / durée du cache des droits en jours (défaut `2`). |
 | `RC_FILES_DRY_RUN` | `1` = `recent_files_bot` simule (aucune révocation, aucune demande, aucune écriture). **À essayer d'abord.** |
 | `RC_FILES_NAMESPACES` | Espaces de noms surveillés par `recent_files_bot`, ex. `0\|1\|2` (défaut : `0` = articles seulement ; vide = tous sauf Fichier). |
 | `BULLETIN_PATROUILLEURS` | Salon Discord (identifiant, avec `DISCORD_BOT_TOKEN`) **ou URL de webhook** où sont copiés, sans miniature, les embeds « image non admissible » (Vikidia et Common). Vide = aucune copie. |

@@ -43,6 +43,7 @@ from typing import List, Optional
 import requests
 
 import bot_clock
+import autopatrol
 import bot_config
 import cycle
 import discord_logger
@@ -492,8 +493,10 @@ def download_image(url):
     return buf.getvalue()
 
 
-def detect_ai_image(image_bytes, image_url=""):
-    """Exécute le pipeline à 3 étapes sur des octets d'image. Ne lève jamais."""
+def detect_ai_image(image_bytes, image_url="", light=False):
+    """Exécute le pipeline à 3 étapes sur des octets d'image. Ne lève jamais.
+    light=True (auteur autopatrol) : seule l'étape 1 (métadonnées, gratuite) tourne ; ni OpenAI, ni
+    SightEngine, ni modération. Sans preuve dans les métadonnées : is_ai=False, moderation=None."""
     result = DetectionResult()
 
     # ---- Étape 1 : local ----
@@ -505,7 +508,7 @@ def detect_ai_image(image_bytes, image_url=""):
             result.source = "métadonnées locales (EXIF/PNG/C2PA)"
             result.evidence = evidence
             log.info("Étape 1 : preuve d'IA trouvée -> arrêt. %s", "; ".join(evidence))
-            if MODERATE_ALWAYS:
+            if MODERATE_ALWAYS and not light:
                 result.moderation, merr = check_moderation_only(image_bytes)
                 if merr:
                     result.errors.append(merr)
@@ -514,6 +517,12 @@ def detect_ai_image(image_bytes, image_url=""):
     except Exception as e:
         result.errors.append("Étape 1 en erreur : %s" % e)
         log.exception("Étape 1 en erreur")
+
+    if light:
+        result.is_ai, result.stage = False, 1
+        result.source = "métadonnées seules (auteur autopatrol)"
+        log.info("Auteur autopatrol : OpenAI, SightEngine et modération ignorés.")
+        return result
 
     # ---- Étape 2 : OpenAI ----
     try:
@@ -599,11 +608,13 @@ def _result_from_verdict(v):
     return res
 
 
-def process_file_page(site, page_title, dry_run=False, request_hiding=True, forward=True):
+def process_file_page(site, page_title, dry_run=False, request_hiding=True, forward=True, user=None):
     """Analyse une page de fichier. Renvoie le DetectionResult, ou None (rien analysé / erreur).
     Fichier déjà analysé et inchangé (file_cache) : pas de nouvelle analyse, le verdict mémorisé
     est simplement ré-appliqué (étiquettes manquantes...).
-    request_hiding=False / forward=False : l'appelant s'en charge (recent_files_bot)."""
+    request_hiding=False / forward=False : l'appelant s'en charge (recent_files_bot).
+    user : auteur à tester pour l'autopatrol (recent_files_bot : l'auteur de la modification) ;
+    None = le téléverseur du fichier. Autopatrol → analyse allégée (métadonnées seules, voir detect_ai_image)."""
     try:
         file_page = pywikibot.FilePage(site, page_title)
         if not file_page.exists():
@@ -617,6 +628,15 @@ def process_file_page(site, page_title, dry_run=False, request_hiding=True, forw
         if already_ai and already_mod:
             log.info("%s : déjà balisé, passage.", page_title)
             return
+
+        light, who = False, user
+        if autopatrol.enabled():
+            if who is None:
+                try:
+                    who = file_page.oldest_file_info.user
+                except Exception:                 # noqa: BLE001
+                    who = None
+            light = autopatrol.is_autopatrol(site, who)
 
         image_url = file_page.get_file_url()
         page_url = file_page.full_url()
@@ -633,10 +653,12 @@ def process_file_page(site, page_title, dry_run=False, request_hiding=True, forw
         else:
             log.info("Analyse de %s", page_title)
             image_bytes = download_image(image_url)
-            res = detect_ai_image(image_bytes, image_url)
+            res = detect_ai_image(image_bytes, image_url, light=light)
+            cycle.count("ai_detector", "analyse allégée (autopatrol)" if light else "image analysée")
             for e in res.errors:
                 log.warning("  [%s] %s", page_title, e)
-            if res.is_ai is not None and not dry_run and sha1:
+            # Verdict allégé jamais mémorisé : il ne dit rien de la modération.
+            if res.is_ai is not None and not dry_run and sha1 and not light:
                 file_cache.put("local", name, sha1, version_ts, file_cache.verdict_from_result(res))
 
         if res.is_ai is None:
@@ -666,10 +688,20 @@ def process_file_page(site, page_title, dry_run=False, request_hiding=True, forw
                 summaries.append(EDIT_SUMMARY_MODERATION % ", ".join(mod.reasons))
                 newly_flagged = True
 
+        if cached is None and light:
+            fields.append(("Autopatrol", "**%s** : OpenAI, SightEngine et modération ignorés "
+                           "(métadonnées lues)." % who, False))
+        if res.is_ai:
+            cycle.count("ai_detector", "image IA")
+        if mod and mod.flagged:
+            cycle.count("ai_detector", "image non admissible")
+
         if mod and mod.flagged:
             title, color = "🚩 Contenu potentiellement inapproprié", EMBED_COLOR_MODERATION
         elif res.is_ai:
             title, color = "🚨 Image IA détectée", EMBED_COLOR_AI_DETECTED
+        elif cached is None and light:
+            title, color = "⏭️ Analyse allégée (autopatrol)", EMBED_COLOR_SKIP
         else:
             title, color = "✅ Image jugée saine", EMBED_COLOR_CLEAN
         if dry_run:
@@ -722,7 +754,11 @@ def run_cycle(site, since, dry_run=False):
             continue
         count += 1
         try:
-            process_file_page(site, event.page().title(), dry_run=dry_run)
+            try:
+                uploader = event.user()
+            except Exception:                    # noqa: BLE001
+                uploader = None
+            process_file_page(site, event.page().title(), dry_run=dry_run, user=uploader)
         except Exception as e:
             log.error("Erreur sur l'événement de téléversement : %s", e)
         if logid is not None:
