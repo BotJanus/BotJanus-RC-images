@@ -243,6 +243,24 @@ def send_embed(embed):
     return True
 
 
+_last_notify = {}
+
+
+def notify(title, description="", color=0x95A5A6, fields=None, footer=None, key=None, min_interval=0):
+    """Construit ET envoie un embed. `key` + `min_interval` (secondes) : la même alerte n'est pas
+    renvoyée plus d'une fois par intervalle (une panne d'API ne doit pas inonder le salon).
+    Ne lève jamais. Renvoie True si l'embed est parti."""
+    try:
+        if key and min_interval:
+            last = _last_notify.get(key)
+            if last is not None and bot_clock.monotonic() - last < min_interval:
+                return False
+            _last_notify[key] = bot_clock.monotonic()
+        return send_embed(build_embed(title, description, color, fields=fields, footer=footer))
+    except Exception:                                            # noqa: BLE001
+        return False
+
+
 def announce_started():
     """À appeler quand les bots sont lancés : annonce « démarré » ou « redémarré »
     si l'ordre vient du dashboard (rien si l'agent a relancé tout seul)."""

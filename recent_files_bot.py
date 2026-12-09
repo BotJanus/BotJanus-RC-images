@@ -43,6 +43,7 @@ import pywikibot
 import requests
 
 import ai_detector
+import autopatrol
 import bot_clock
 import bot_config
 import common_repo
@@ -73,6 +74,7 @@ EDIT_SUMMARY_REMOVE = "Bot : retrait d'une image non admissible (demande de masq
 EMBED_COLOR_FLAGGED = 0xE67E22
 EMBED_COLOR_AI = 0xE74C3C
 EMBED_COLOR_ERROR = 0xF1C40F
+EMBED_COLOR_SKIP = 0x95A5A6
 
 # Résultats de traitement d'une modification
 DONE, RETRY = "done", "retry"
@@ -354,14 +356,18 @@ def download_commons(url):
     raise last
 
 
-def analyze_shared(info):
+def analyze_shared(info, light=False):
     """IA + admissibilité d'une image de Common. Renvoie le verdict (dict, cf. file_cache).
     Lève Indeterminate si l'admissibilité n'a pas pu être contrôlée (on ne conclut jamais à
-    la légère : ni révocation, ni « image saine »)."""
+    la légère : ni révocation, ni « image saine »).
+    light=True (auteur autopatrol) : métadonnées + OpenAI/SynthID, ni SightEngine ni modération."""
     thumb_only = False
     try:
         data = download_commons(info.url)
     except ValueError:                                  # trop volumineuse : miniature, modération seule
+        if light:                                       # une miniature n'a plus de métadonnées : rien à lire
+            return {"ai": False, "ai_source": "", "ai_score": None, "flagged": False,
+                    "reasons": [], "moderated": False, "thumb_only": True}
         if not info.thumb:
             raise Indeterminate("image trop volumineuse et sans miniature")
         data, thumb_only = download_commons(info.thumb), True
@@ -373,6 +379,11 @@ def analyze_shared(info):
         res.moderation, err = ai_detector.check_moderation_only(data)
         if err:
             res.errors.append(err)
+    elif light:
+        res = ai_detector.detect_ai_image(data, info.url, light=True)
+        verdict = file_cache.verdict_from_result(res)
+        verdict["thumb_only"] = False
+        return verdict
     else:
         res = ai_detector.detect_ai_image(data, info.url)
         # Étapes 1/2 : l'IA est prouvée mais la modération n'a pas tourné → on la lance (c'est l'enjeu)
@@ -464,10 +475,11 @@ def _embed(title, description, color, fields, thumbnail_url=None, bulletin=False
 # TRAITEMENT D'UNE MODIFICATION
 # ==========================================================================
 
-def check_local(site, info, dry_run):
+def check_local(site, info, dry_run, user=None):
     """Fichier de Vikidia : comme s'il venait d'être téléversé (licence, IA, admissibilité :
     SI + bulletin, par ai_detector). Renvoie le verdict si l'image est non admissible, sinon None.
-    La demande de masquage est faite ici au niveau de la modification, pas du fichier."""
+    La demande de masquage est faite ici au niveau de la modification, pas du fichier.
+    `user` : auteur de la modification, testé pour l'autopatrol (analyse allégée)."""
     page = pywikibot.FilePage(site, "File:" + info.name)
 
     known = license_bot.known_licenses(site)
@@ -481,17 +493,21 @@ def check_local(site, info, dry_run):
         return
     # Déjà analysée et inchangée : ai_detector réutilise le verdict (file_cache) sans ré-analyser.
     res = ai_detector.process_file_page(site, page.title(), dry_run=dry_run,
-                                        request_hiding=False, forward=False)
+                                        request_hiding=False, forward=False, user=user)
     if res is not None and res.moderation is not None and res.moderation.flagged:
         return file_cache.verdict_from_result(res)
     return None
 
 
-def check_shared(info):
-    """Fichier de Common : verdict mémorisé ou analyse. None si ce n'est pas une image raster."""
+def check_shared(info, light=False):
+    """Fichier de Common : verdict mémorisé ou analyse. None si ce n'est pas une image raster.
+    light=True (auteur autopatrol) : analyse allégée, ni lecture ni écriture du cache (un verdict
+    allégé ne dit rien de la modération)."""
     if not info.raster:
         log.info("%s (Common) n'est pas une image raster : ignorée.", info.name)
         return None
+    if light:
+        return analyze_shared(info, light=True)
     cached = file_cache.get("shared", info.name, info.sha1, info.timestamp)
     if cached is not None:
         log.info("%s (Common) déjà analysée : verdict mémorisé.", info.name)
@@ -505,8 +521,10 @@ def process_entry(site, rc, names, dry_run):
     """Traite une modification qui ajoute les fichiers `names`. Renvoie DONE ou RETRY."""
     title, revid, user = rc.get("title", "?"), int(rc["revid"]), rc.get("user", "?")
     log.info("Modification %s sur %s (%s) : fichier(s) ajouté(s) : %s", revid, title, user, ", ".join(names))
+    cycle.count("recent_files_bot", "modification ajoutant des fichiers")
+    light = autopatrol.is_autopatrol(site, user)       # auteur de la modification, mis en cache 2 jours
 
-    flagged, ai_only = [], []              # [(info, verdict)]
+    flagged, ai_only, light_shared = [], [], []        # [(info, verdict)]
     retry = False
     for name in names:
         try:
@@ -520,9 +538,11 @@ def process_entry(site, rc, names, dry_run):
             continue
         try:
             if info.repo == "local":
-                verdict = check_local(site, info, dry_run)
+                verdict = check_local(site, info, dry_run, user=user)
             else:
-                verdict = check_shared(info)
+                verdict = check_shared(info, light=light)
+                if light and info.raster:
+                    light_shared.append(info.name)
         except Indeterminate as e:
             log.warning("Analyse de %s (Common) impossible : %s", name, e)
             retry = True
@@ -540,9 +560,17 @@ def process_entry(site, rc, names, dry_run):
         elif verdict.get("ai"):
             ai_only.append((info, verdict))
         else:
-            log.info("%s (Common) : image jugée saine.", name)
+            log.info("%s (Common) : %s.", name, "contrôle allégé (autopatrol), pas d'IA détectée"
+                     if light else "image jugée saine")
 
     page_url = _page_url(site, title)
+    if light_shared:
+        cycle.count("recent_files_bot", "image de Common allégée (autopatrol)", len(light_shared))
+        _embed("⏭️ Analyse allégée (autopatrol)",
+               "[**%s**](%s)\nAjoutée par **%s** (modification %s)." % (title, page_url, user, revid),
+               EMBED_COLOR_SKIP,
+               [("Fichier(s) de Common", ", ".join(light_shared), False),
+                ("Contrôles", "SightEngine et modération ignorés ; métadonnées + OpenAI/SynthID lus.", False)])
     for info, verdict in ai_only:
         _embed("🚨 Image IA venant de Common", "[**%s**](%s)\nAjoutée par **%s** (modification %s)."
                % (info.name, page_url, user, revid), EMBED_COLOR_AI,
@@ -567,6 +595,7 @@ def process_entry(site, rc, names, dry_run):
             log.error("Demande de masquage de %s impossible : %s", revid, e)
             retry = True                                # la révocation est idempotente : on recommence tout
             outcome.append("demande de masquage ÉCHOUÉE (%s)" % str(e)[:200])
+        cycle.count("recent_files_bot", "modification révoquée")
         bot_clock.sleep(SLEEP_BETWEEN_EDITS)
         # Pas de miniature : l'image est non admissible.
         _embed("%s🚩 Image non admissible %s" % ("🧪 [DRY-RUN] " if dry_run else "", where.replace("venant de Commons", "venant de Common")),

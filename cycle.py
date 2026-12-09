@@ -11,7 +11,9 @@ run_cycle(site, since) -> bool et ne s'occupe que de son métier.
 import logging
 
 import bot_clock
+import bot_config
 import bot_state
+import discord_logger
 
 log = logging.getLogger("cycle")
 
@@ -31,6 +33,14 @@ def upload_events(site, since):
     return list(events)
 
 
+EMBED_COLOR_WARN = 0xE67E22
+EMBED_COLOR_ERR = 0xE74C3C
+
+
+def count(script, label, n=1):
+    """Conservé pour compatibilité : les compteurs ne sont plus affichés (plus de récapitulatif)."""
+
+
 def run_step(name, fn):
     """Exécute une étape ; une erreur n'arrête ni les autres étapes ni la boucle.
     Renvoie True si l'étape a réussi."""
@@ -38,6 +48,9 @@ def run_step(name, fn):
         return bool(fn())
     except Exception:
         log.exception("L'étape '%s' a échoué (le cycle continue).", name)
+        discord_logger.notify("❌ Étape en erreur : %s" % name, "L'étape a levé une exception ; "
+                              "le cycle continue (détails dans les logs).", EMBED_COLOR_ERR,
+                              key="step:" + name, min_interval=3600)
         return False
 
 
@@ -63,6 +76,10 @@ def run_loop(site, steps):
         else:
             log.warning("Cycle incomplet %s : fenêtre conservée.",
                         dict(zip((n for n, _ in steps), results)))
+            discord_logger.notify("⚠️ Cycle incomplet", "Étape(s) en échec : %s. La fenêtre de lecture est "
+                                  "conservée, nouvel essai au prochain cycle." % ", ".join(
+                                      n for (n, _), ok in zip(steps, results) if not ok),
+                                  EMBED_COLOR_WARN, key="incomplete", min_interval=3600)
 
         # Un cycle toutes les 10 minutes, durée d'exécution comprise.
         bot_clock.sleep(max(1, bot_state.POLL_INTERVAL - bot_clock.elapsed(start)))
