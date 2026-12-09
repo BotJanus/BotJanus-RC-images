@@ -49,9 +49,11 @@ def admin_request_title():
     return ADMIN_REQUESTS_PREFIX + bot_clock.month_label()
 
 
-def request_hiding(site, link, marker, dry_run, where="venant de Commons", what="cette modification"):
+def request_hiding(site, link, marker, dry_run, where="venant de Commons", what="cette modification",
+                   heading=None):
     """Dépose la demande en fin de page du mois. `link` : wikicode du lien (diff ou fichier) ;
-    `marker` : texte qui, déjà présent dans la page, prouve que la demande existe (idempotence).
+    `marker` : texte qui, déjà présent dans la page, prouve que la demande existe (idempotence) ;
+    `heading` : titre de la section (ex. « Masquer {{diff|123}} »), sinon aucun titre n'est posé.
     Renvoie True si la demande a été ajoutée."""
     title = admin_request_title()
     page = pywikibot.Page(site, title)
@@ -61,7 +63,8 @@ def request_hiding(site, link, marker, dry_run, where="venant de Commons", what=
     if dry_run:
         log.info("[DRY-RUN] aurait déposé la demande de masquage (%s) sur %s", marker, title)
         return True
-    api_edit(site, title=title, appendtext="\n\n" + ADMIN_REQUEST.format(where=where, link=link, what=what),
+    head = "== %s ==\n" % heading if heading else ""
+    api_edit(site, title=title, appendtext="\n\n" + head + ADMIN_REQUEST.format(where=where, link=link, what=what),
              summary=EDIT_SUMMARY_REQUEST)
     log.info("✓ Demande de masquage déposée sur %s (%s)", title, marker)
     return True

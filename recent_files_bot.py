@@ -410,7 +410,7 @@ def admin_request_title():
 def request_hiding(site, revid, dry_run, where="venant de Commons"):
     """Demande de masquage de la modification `revid` (idempotente : cherche la diff dans la page)."""
     return patrol_actions.request_hiding(site, "[[Special:Diff/%d]]" % revid, "Special:Diff/%d" % revid,
-                                         dry_run, where=where)
+                                         dry_run, where=where, heading="Masquer {{diff|%d}}" % revid)
 
 
 def revert_edit(site, title, revid, old_revid, names, dry_run):
