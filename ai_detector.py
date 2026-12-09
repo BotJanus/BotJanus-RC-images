@@ -495,8 +495,8 @@ def download_image(url):
 
 def detect_ai_image(image_bytes, image_url="", light=False):
     """Exécute le pipeline à 3 étapes sur des octets d'image. Ne lève jamais.
-    light=True (auteur autopatrol) : seule l'étape 1 (métadonnées, gratuite) tourne ; ni OpenAI, ni
-    SightEngine, ni modération. Sans preuve dans les métadonnées : is_ai=False, moderation=None."""
+    light=True (auteur autopatrol) : étapes 1 (métadonnées) et 2 (OpenAI : C2PA + SynthID) seulement ;
+    jamais SightEngine (score IA + modération). Sans preuve : is_ai=False, moderation=None."""
     result = DetectionResult()
 
     # ---- Étape 1 : local ----
@@ -518,11 +518,6 @@ def detect_ai_image(image_bytes, image_url="", light=False):
         result.errors.append("Étape 1 en erreur : %s" % e)
         log.exception("Étape 1 en erreur")
 
-    if light:
-        result.is_ai, result.stage = False, 1
-        result.source = "métadonnées seules (auteur autopatrol)"
-        log.info("Auteur autopatrol : OpenAI, SightEngine et modération ignorés.")
-        return result
 
     # ---- Étape 2 : OpenAI ----
     try:
@@ -545,6 +540,12 @@ def detect_ai_image(image_bytes, image_url="", light=False):
     except Exception as e:
         result.errors.append("Étape 2 en erreur : %s" % e)
         log.exception("Étape 2 en erreur")
+
+    if light:
+        result.is_ai, result.stage = False, 2
+        result.source = "métadonnées + OpenAI/SynthID (auteur autopatrol)"
+        log.info("Auteur autopatrol : SightEngine (score IA + modération) ignoré.")
+        return result
 
     # ---- Étape 3 : SightEngine ----
     try:
@@ -689,8 +690,8 @@ def process_file_page(site, page_title, dry_run=False, request_hiding=True, forw
                 newly_flagged = True
 
         if cached is None and light:
-            fields.append(("Autopatrol", "**%s** : OpenAI, SightEngine et modération ignorés "
-                           "(métadonnées lues)." % who, False))
+            fields.append(("Autopatrol", "**%s** : SightEngine (score IA) et modération ignorés "
+                           "(métadonnées + OpenAI/SynthID)." % who, False))
         if res.is_ai:
             cycle.count("ai_detector", "image IA")
         if mod and mod.flagged:

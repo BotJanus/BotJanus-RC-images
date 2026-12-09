@@ -5,8 +5,8 @@ autopatrol — l'utilisateur a-t-il le droit « autopatrol » ?
 
 Un utilisateur autopatrol (groupe autopatrolled, mais aussi administrateurs, bots… : on teste le
 DROIT, pas le groupe) est de confiance : pour ses ajouts d'images le bot saute les contrôles qui
-coûtent de l'API (OpenAI / SightEngine : détection IA + contenu sensible). Il garde la licence
-({{LI}}) et la lecture gratuite des métadonnées (EXIF / PNG / C2PA).
+coûtent le plus cher : SightEngine (score IA + contenu sensible). Il garde la licence ({{LI}}),
+la lecture des métadonnées (EXIF / PNG / C2PA) et l'étape OpenAI (C2PA + SynthID).
 
 Le résultat est mémorisé 2 jours (AUTOPATROL_CACHE_DAYS) dans `/data/rc-images/autopatrol_users.txt`
 (une ligne par utilisateur : nom <TAB> 0|1 <TAB> date de vérification), donc il survit aux

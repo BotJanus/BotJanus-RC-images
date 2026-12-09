@@ -33,33 +33,12 @@ def upload_events(site, since):
     return list(events)
 
 
-# Compteurs du cycle en cours, remplis par chaque script (count) et résumés en un embed (recap).
-_stats = {}
-EMBED_COLOR_OK = 0x2ECC71
 EMBED_COLOR_WARN = 0xE67E22
 EMBED_COLOR_ERR = 0xE74C3C
 
 
 def count(script, label, n=1):
-    """Compte « n × label » pour `script` dans le cycle en cours (récapitulatif de fin de cycle)."""
-    _stats.setdefault(script, {})
-    _stats[script][label] = _stats[script].get(label, 0) + n
-
-
-def _recap(duration, results):
-    """Un embed de fin de cycle, seulement s'il s'est passé quelque chose ou si une étape a échoué."""
-    stats = dict(_stats)
-    _stats.clear()
-    failed = [n for n, ok in results.items() if not ok]
-    if not stats and not failed:
-        return
-    fields = [(script, "\n".join("%d × %s" % (n, label) for label, n in labels.items()), True)
-              for script, labels in stats.items()]
-    if failed:
-        fields.append(("Étapes en échec", ", ".join(failed), False))
-    discord_logger.notify("📋 Récapitulatif du cycle", "Durée : %d s." % duration,
-                          EMBED_COLOR_WARN if failed else EMBED_COLOR_OK, fields=fields,
-                          footer=bot_config.BOT_NAME)
+    """Conservé pour compatibilité : les compteurs ne sont plus affichés (plus de récapitulatif)."""
 
 
 def run_step(name, fn):
@@ -90,7 +69,6 @@ def run_loop(site, steps):
         bot_state.cycle_started()
         results = [run_step(name, lambda fn=fn: fn(site, since)) for name, fn in steps]
         bot_state.cycle_finished()
-        _recap(bot_clock.elapsed(start), dict(zip((n for n, _ in steps), results)))
 
         if all(results):
             since = bot_state.next_since(start)

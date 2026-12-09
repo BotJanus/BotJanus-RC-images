@@ -25,7 +25,7 @@ Lancés ensemble par `main.py`, dans **un seul cycle commun toutes les 10 minute
 | `bot_config.py` | Nom/description, chargeur `.env` unique, logging. |
 | `cycle.py` | Boucle commune (main.py **et** modes autonomes) + un seul appel API pour le journal des téléversements. |
 | `file_cache.py` | Mémoire des images déjà analysées, Vikidia et Common : fichier texte `/data/rc-images/analysed_files.txt` (une ligne par fichier, jamais dans `/app`). Un fichier inchangé (même nom, SHA-1 et date de version) n'est pas ré-analysé : son verdict est ré-appliqué. Supprimé puis re-téléversé = nouvelle analyse. 30 jours, 5000 lignes max. |
-| `autopatrol.py` | Auteur autopatrol (droit `autopatrol` lu via l'API, mémorisé 2 jours dans `/data/rc-images/autopatrol_users.txt`) → analyse **allégée** : ni OpenAI, ni SightEngine, ni modération ; on garde la licence `{{LI}}` et la lecture gratuite des métadonnées (EXIF/PNG/C2PA). Auteur = téléverseur (téléversement) ou auteur de la modification (image ajoutée à une page, Vikidia ou Common). Un embed « Analyse allégée (autopatrol) » est posté à chaque fois. |
+| `autopatrol.py` | Auteur autopatrol (droit `autopatrol` lu via l'API, mémorisé 2 jours dans `/data/rc-images/autopatrol_users.txt`) → analyse **allégée** : pas de SightEngine (score IA + modération) ; on garde la licence `{{LI}}`, les métadonnées (EXIF/PNG/C2PA) et OpenAI (C2PA + SynthID). Auteur = téléverseur (téléversement) ou auteur de la modification (image ajoutée à une page, Vikidia ou Common). Un embed « Analyse allégée (autopatrol) » est posté à chaque fois. |
 | `common_repo.py` | Recherche d'images similaires sur Common. |
 | `config_check.py` | Contrôle de configuration : logs + embed Discord. |
 | `discord_logger.py` | Logs et embeds Discord (`build_embed` commun). |
@@ -60,7 +60,3 @@ Les mêmes lignes vont dans les logs (en `WARNING`, jamais `ERROR`, pour ne pas 
 L'agent lit le champ `heartbeat` de `/data/rc-images/bot_state.txt`. Il passe « Dégradé » si le heartbeat a plus de 5 min
 (le bot bat toutes les 30 s ; arrêt des battements si un cycle dépasse 30 min), ou si au moins 3 erreurs
 `ERROR` ont été loguées dans les 15 dernières minutes.
-
-## Tests
-
-    python -m unittest discover -s tests -v

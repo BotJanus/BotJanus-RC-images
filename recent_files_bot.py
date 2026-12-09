@@ -360,7 +360,7 @@ def analyze_shared(info, light=False):
     """IA + admissibilité d'une image de Common. Renvoie le verdict (dict, cf. file_cache).
     Lève Indeterminate si l'admissibilité n'a pas pu être contrôlée (on ne conclut jamais à
     la légère : ni révocation, ni « image saine »).
-    light=True (auteur autopatrol) : métadonnées seules, ni OpenAI/SightEngine ni modération."""
+    light=True (auteur autopatrol) : métadonnées + OpenAI/SynthID, ni SightEngine ni modération."""
     thumb_only = False
     try:
         data = download_commons(info.url)
@@ -560,7 +560,7 @@ def process_entry(site, rc, names, dry_run):
         elif verdict.get("ai"):
             ai_only.append((info, verdict))
         else:
-            log.info("%s (Common) : %s.", name, "contrôle allégé (autopatrol), rien dans les métadonnées"
+            log.info("%s (Common) : %s.", name, "contrôle allégé (autopatrol), pas d'IA détectée"
                      if light else "image jugée saine")
 
     page_url = _page_url(site, title)
@@ -570,7 +570,7 @@ def process_entry(site, rc, names, dry_run):
                "[**%s**](%s)\nAjoutée par **%s** (modification %s)." % (title, page_url, user, revid),
                EMBED_COLOR_SKIP,
                [("Fichier(s) de Common", ", ".join(light_shared), False),
-                ("Contrôles", "OpenAI, SightEngine et modération ignorés ; métadonnées lues.", False)])
+                ("Contrôles", "SightEngine et modération ignorés ; métadonnées + OpenAI/SynthID lus.", False)])
     for info, verdict in ai_only:
         _embed("🚨 Image IA venant de Common", "[**%s**](%s)\nAjoutée par **%s** (modification %s)."
                % (info.name, page_url, user, revid), EMBED_COLOR_AI,
