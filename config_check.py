@@ -116,10 +116,7 @@ def _common_checks(site):
     checks.append(Check(WARN if in_code else OK, "Mémoire des analyses",
                         "%s : dans le dossier du code, perdue à chaque rebuild Docker (monter /data)"
                         % file_cache.CACHE_FILE if in_code else file_cache.CACHE_FILE))
-    env_files = bot_config.load_env()
-    checks.append(Check(OK if env_files else WARN, "Fichier d'environnement",
-                        ", ".join(p.rsplit("/", 1)[-1] for p in env_files) if env_files else
-                        "aucun .env trouvé (variables système uniquement)"))
+    bot_config.load_env()
     return checks
 
 
